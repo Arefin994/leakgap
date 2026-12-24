@@ -128,3 +128,19 @@ def test_step_kinds():
         ("kbest", SelectKBest()), ("model", LogisticRegression())])
     assert leaky_steps(pipe) == [
         ("scale", "preprocessing"), ("smote", "resampling"), ("kbest", "selection")]
+
+
+class FitOnly(BaseEstimator):
+    """A transformer without fit_transform, which scikit-learn pipelines accept."""
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        return X
+
+
+def test_transformer_without_fit_transform():
+    X, y = noise()
+    pipe = make_pipeline(FitOnly(), LogisticRegression())
+    assert run(pipe, X, y) == run(pipe, X, y, "fitonly")

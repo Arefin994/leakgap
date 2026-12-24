@@ -158,3 +158,23 @@ def test_model_errors_pass_through():
 def test_nan_score_raises():
     with pytest.raises(ValueError, match="NaN"):
         measure(Recorder(), np.arange(N), planted()[1], scoring=lambda a, b: np.nan)
+
+
+def test_leaky_training_rows_keep_both_classes():
+    y = np.zeros(N, int)
+    y[np.random.default_rng(0).choice(N, 6, replace=False)] = 1
+
+    def needs_both(X_train, y_train, X_test):
+        assert len(set(y_train)) == 2
+        return np.zeros(len(X_test), int)
+
+    for seed in range(40):
+        measure(needs_both, np.arange(N), y, scoring=accuracy_score, time=TIME,
+                leaks=["temporal"], repeats=2, random_state=seed)
+
+
+@pytest.mark.parametrize("similarity", [95, 0, -1])
+def test_similarity_must_be_a_fraction(similarity):
+    X, y = planted()
+    with pytest.raises(ValueError, match="similarity"):
+        measure(NEAREST, X, y, scoring="accuracy", embeddings=X, similarity=similarity)

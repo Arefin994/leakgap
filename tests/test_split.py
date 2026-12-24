@@ -113,3 +113,35 @@ def test_dense_map_keeps_enough_training_rows(radius):
     for seed in range(5):
         s = draw(Rules(coords=c, radius=radius), y=y, seed=seed)
         assert len(s.clean) >= 600 and len(s.leaks["spatial"]) >= 200
+
+
+@pytest.mark.parametrize("users, visits", [(50, 40), (200, 10), (20, 100)])
+def test_repeated_visits_over_time(users, visits):
+    g, t = np.tile(np.arange(users), visits), np.repeat(np.arange(visits), users)
+    y = np.random.default_rng(0).integers(0, 2, len(g))
+    for seed in range(5):
+        s = draw(Rules(groups=g, time=t), y=y, seed=seed)
+        assert not set(g[s.clean]) & set(g[s.test])
+        assert t[s.clean].max() < t[s.test].min()
+        assert len(s.leaks["groups"]) and len(s.leaks["temporal"])
+
+
+def test_every_class_is_kept_when_possible():
+    y = np.r_[np.full(9, 2), np.tile([0, 1], 146)][:300]
+    for seed in range(40):
+        s = draw(Rules(), y=y, seed=seed)
+        assert len(set(y[s.test])) == len(set(y[s.clean])) == 3
+
+
+def test_integer_regression_target_still_splits():
+    assert len(draw(Rules(), y=np.arange(N)).test)
+
+
+@pytest.mark.parametrize("rules, hint, absent", [
+    (Rules(embeddings=np.random.default_rng(0).uniform(9, 10, (N, 5))), "similarity", "radius"),
+    (Rules(time=np.r_[np.zeros(20), np.ones(180)]), "time", "groups"),
+    (Rules(coords=np.random.default_rng(0).uniform(size=(N, 2)), radius=9), "radius", "groups")])
+def test_error_names_the_inputs_in_use(rules, hint, absent):
+    with pytest.raises(ValueError, match=hint) as error:
+        draw(rules)
+    assert absent not in str(error.value)

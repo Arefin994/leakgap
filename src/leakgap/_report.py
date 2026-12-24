@@ -44,6 +44,15 @@ def classify(low, high):
     return "NO EFFECT SEEN"
 
 
+def _numbers(row):
+    """Format a row's scores: three decimals normally, three significant digits otherwise."""
+    if row.gap is None:
+        return ["-"] * 4
+    kind = ".3f" if 0.1 <= max(abs(row.clean), abs(row.leaky)) < 1000 else ".3g"
+    interval = f"{row.low:+{kind}} to {row.high:+{kind}}"
+    return [f"{row.clean:{kind}}", f"{row.leaky:{kind}}", f"{row.gap:+{kind}}", interval]
+
+
 class Report:
     def __init__(self, rows):
         self.rows = rows
@@ -54,17 +63,18 @@ class Report:
         return frame
 
     def __str__(self):
-        names = [f"{row.leak} ({row.detail})" if row.detail else row.leak for row in self.rows]
-        width = max(map(len, ["leak", *names])) + 1
-        lines = [f"{'leak':<{width}}{'code':<6}{'clean':>7}{'leaky':>7}{'gap':>8}  {'95% interval':<17} result"]
-        for row, name in zip(self.rows, names):
-            if row.gap is None:
-                numbers = f"{'-':>7}{'-':>7}{'-':>8}  {'-':<17}"
-            else:
-                interval = f"{row.low:+.2f} to {row.high:+.2f}"
-                numbers = f"{row.clean:>7.2f}{row.leaky:>7.2f}{row.gap:>+8.2f}  {interval:<17}"
+        table = [["leak", "code", "clean", "leaky", "gap", "95% interval", "result"]]
+        for row in self.rows:
+            name = f"{row.leak} ({row.detail})" if row.detail else row.leak
             result = f"{row.result}: {row.reason}" if row.reason else row.result
-            lines.append(f"{name:<{width}}{CODES[row.leak]:<6}{numbers} {result}")
+            table.append([name, CODES[row.leak], *_numbers(row), result])
+        widths = [max(map(len, column)) for column in zip(*table)]
+        lines = []
+        for cells in table:
+            padded = [
+                cell.rjust(width) if column in (2, 3, 4) else cell.ljust(width)
+                for column, (cell, width) in enumerate(zip(cells, widths))]
+            lines.append("  ".join(padded).rstrip())
         return "\n".join([*lines, "", FOOTER])
 
     __repr__ = __str__

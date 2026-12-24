@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -19,6 +19,27 @@ class Rules:
     radius: float | None = None
     embeddings: np.ndarray | None = None
     similarity: float = 0.95
+
+    def take(self, rows):
+        names = ("groups", "time", "coords", "embeddings")
+        given = {name: getattr(self, name) for name in names if getattr(self, name) is not None}
+        return replace(self, **{name: value[rows] for name, value in given.items()})
+
+    def suggestions(self):
+        """Say which inputs could be ruling out too many rows."""
+        hints = {
+            "groups": "check that groups are not too large",
+            "time": "check that time has enough distinct values",
+            "gap": "use a smaller gap",
+            "radius": "use a smaller radius",
+            "embeddings": "raise similarity",
+        }
+        used = [hint for name, hint in hints.items() if getattr(self, name) is not None]
+        return " or ".join(used) or "check for exact duplicates in X"
+
+
+class NoSplit(ValueError):
+    pass
 
 
 @dataclass
@@ -63,8 +84,12 @@ def _pick_test(ids, rules, rng, size):
     units = ids if rules.groups is None else pd.factorize(rules.groups)[0]
     shuffled = pd.Series(rng.permutation(candidates))
     members = [rows.to_numpy() for _, rows in shuffled.groupby(units[shuffled])]
+    order = rng.permutation(len(members))
+    if rules.groups is not None and (rules.time is not None or rules.coords is not None):
+        # Groups can span the whole timeline or map. Leave half of them out so some rows stay clean.
+        order = order[:(len(order) + 1) // 2]
     test = []
-    for i in rng.permutation(len(members)):
+    for i in order:
         test.extend(members[i][:(len(members[i]) + 1) // 2])
         if len(test) >= size:
             break
@@ -92,9 +117,22 @@ def _affected(ids, rules, test, rest):
     return masks
 
 
-def draw_split(ids, y, rules, rng, test_size=0.2):
+def class_codes(y):
+    """Number the classes of `y`, or return None for a continuous target."""
     y = np.asarray(y)
-    classes = type_of_target(y) in ("binary", "multiclass")
+    if type_of_target(y) not in ("binary", "multiclass"):
+        return None
+    return pd.factorize(y)[0]
+
+
+def draw_split(ids, y, rules, rng, test_size=0.2):
+    """Draw test rows and sort the others by leak.
+
+    Every class is kept in the test and clean rows when some draw allows it, and at least two are
+    always kept. Raises NoSplit when that is impossible or too few clean rows remain.
+    """
+    codes = class_codes(y)
+    fallback = None
     for _ in range(ATTEMPTS):
         test = _pick_test(ids, rules, rng, max(1, int(test_size * len(ids))))
         rest = np.setdiff1d(np.arange(len(ids)), test)
@@ -102,13 +140,30 @@ def draw_split(ids, y, rules, rng, test_size=0.2):
         problems = np.sum(list(masks.values()), axis=0)
         clean = rest[problems == 0]
         if len(clean) < len(test):
-            problem = ("too few unaffected rows are left for training. "
-                       "Check groups, or use a smaller gap or radius")
-        elif classes and min(len(np.unique(y[test])), len(np.unique(y[clean]))) < 2:
-            problem = "the test or training rows contain only one class"
-        else:
-            leaks = {name: rest[mask & (problems == 1)] for name, mask in masks.items()}
-            leaks["no_test_set"] = test
-            found = {name for name, mask in masks.items() if mask.any()} | {"no_test_set"}
-            return Split(test, clean, leaks, found)
-    raise ValueError(f"No usable split after {ATTEMPTS} attempts: {problem}.")
+            problem = f"too few unaffected rows are left for training; {rules.suggestions()}"
+            continue
+        if codes is not None:
+            fewest = min(len(np.unique(codes[test])), len(np.unique(codes[clean])))
+            if fewest < 2:
+                problem = "the test or training rows contain only one class"
+                continue
+        leaks = {name: rest[mask & (problems == 1)] for name, mask in masks.items()}
+        leaks["no_test_set"] = test
+        found = {name for name, mask in masks.items() if mask.any()} | {"no_test_set"}
+        split = Split(test, clean, leaks, found)
+        if codes is None or fewest == codes.max() + 1:
+            return split
+        fallback = split
+    if fallback is None:
+        raise NoSplit(f"No usable split after {ATTEMPTS} attempts: {problem}.")
+    return fallback
+
+
+def draw_leaky(split, leak, codes, rng):
+    """Draw as many training rows as the clean model has, from the clean rows plus one leak."""
+    pool = np.concatenate([split.clean, split.leaks[leak]])
+    for _ in range(ATTEMPTS):
+        rows = np.sort(rng.choice(pool, len(split.clean), replace=False))
+        if codes is None or np.isin(codes[split.clean], codes[rows]).all():
+            break
+    return rows

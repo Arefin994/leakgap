@@ -27,19 +27,19 @@ print(report)
 ```
 
 ```text
-leak                           code    clean  leaky     gap  95% interval      result
-no_test_set                    L1.1     0.58   0.93   +0.35  +0.23 to +0.47    INFLATED
-exact_duplicates               L1.4        -      -       -  -                 NONE FOUND
-near_duplicates                L1.4        -      -       -  -                 NOT TESTED: pass embeddings=
-preprocessing (standardscaler) L1.2     0.58   0.59   +0.01  -0.02 to +0.04    NO EFFECT SEEN
-resampling                     L1.2        -      -       -  -                 NOT TESTED: no such step in the pipeline
-selection                      L1.3        -      -       -  -                 NOT TESTED: no such step in the pipeline
-tuning                         -           -      -       -  -                 NOT TESTED: pass param_grid=
-suspect                        L2          -      -       -  -                 NOT TESTED: pass suspect=
-temporal                       L3.1        -      -       -  -                 NOT TESTED: pass time=
-windows                        L3.1        -      -       -  -                 NOT TESTED: pass time= and gap=
-groups                         L3.2     0.58   0.90   +0.32  +0.24 to +0.41    INFLATED
-spatial                        L3.3        -      -       -  -                 NOT TESTED: pass coords= and radius=
+leak                            code  clean  leaky     gap  95% interval      result
+no_test_set                     L1.1  0.582  0.933  +0.352  +0.231 to +0.472  INFLATED
+exact_duplicates                L1.4      -      -       -  -                 NONE FOUND
+near_duplicates                 L1.4      -      -       -  -                 NOT TESTED: pass embeddings=
+preprocessing (standardscaler)  L1.2  0.582  0.593  +0.012  -0.020 to +0.044  NO EFFECT SEEN
+resampling                      L1.2      -      -       -  -                 NOT TESTED: no such step in the pipeline
+selection                       L1.3      -      -       -  -                 NOT TESTED: no such step in the pipeline
+tuning                          -         -      -       -  -                 NOT TESTED: pass param_grid=
+suspect                         L2        -      -       -  -                 NOT TESTED: pass suspect=
+temporal                        L3.1      -      -       -  -                 NOT TESTED: pass time=
+windows                         L3.1      -      -       -  -                 NOT TESTED: pass time= and gap=
+groups                          L3.2  0.582  0.905  +0.323  +0.238 to +0.408  INFLATED
+spatial                         L3.3      -      -       -  -                 NOT TESTED: pass coords= and radius=
 
 INFLATED means this leak would raise this model's score. It does not mean your own split or pipeline has it.
 Leaks marked NOT TESTED, and leaks nobody described to leakgap, may still be present.
@@ -103,14 +103,17 @@ measure(fit_predict, image_paths, labels, scoring=accuracy_score, groups=patient
 | `REVIEW` | You decide whether the feature is legitimate |
 | `NOT TESTED` | Something was missing; the reason is printed |
 
-`report.to_frame()` returns a pandas DataFrame, so `report.to_frame().to_latex()` gives you a table for a paper.
+`report.to_frame()` returns a pandas DataFrame, so `report.to_frame().to_latex()` gives you a table for a paper. LaTeX export needs Jinja2: `pip install leakgap[latex]`.
 
 ## Limits
 
 - `INFLATED` tells you what a leak would do to this model. It does not tell you that your own split or pipeline has the leak.
-- `NO EFFECT SEEN` can hide a real leak in a small dataset. The interval is cautious: in our tests it gave no false alarms on 200 clean datasets, and the price is that it misses small effects.
+- `NO EFFECT SEEN` can hide a real leak in a small dataset. The interval is cautious: checking `groups` and `preprocessing` with logistic regression on 200 clean datasets gave no false alarms, and the price is that it misses small effects.
 - Gaps for groups are usually understated, because about half of each test group is used for testing. An 80/20 random split leaves more of the group in training.
-- The tuning gap can never be negative, since it compares the best test score with the score of the setting chosen by cross-validation.
+- The tuning gap can never be negative, since it compares the best test score with the score of the setting chosen on held-out training rows.
+- The `no_test_set` gap is understated too. The leaky model trains on most of the test rows, not all of them, because both models get the same number of rows.
+- `random_state` fixes leakgap's own choices. Set the seed of your model as well if you need identical numbers on every run.
+- With `groups=` plus `time=` or `coords=`, only about 10% of rows are tested, so that enough unseen groups remain for training.
 - For image files, `exact_duplicates` compares paths. Pass `embeddings=` to compare the images themselves.
 - Split and pipeline leaks need `repeats x (1 + number of leaks)` training runs, and tuning needs `repeats x 4` runs per setting. leakgap prints the total before it starts. Use `leaks=[...]` or a lower `repeats=` for slow models.
 - It does not cover graph link prediction, or test data that was in a pretrained model's training set.

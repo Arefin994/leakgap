@@ -14,7 +14,8 @@ keywords = ["data leakage", "machine learning", "evaluation", "reproducibility",
 dependencies = ["numpy>=1.26", "pandas>=2.1", "scipy>=1.11", "scikit-learn>=1.4"]
 
 [project.optional-dependencies]
-test = ["pytest", "imbalanced-learn"]
+latex = ["jinja2"]
+test = ["pytest", "imbalanced-learn", "jinja2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

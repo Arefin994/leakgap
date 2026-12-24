@@ -149,7 +149,8 @@ Mismatched lengths, missing values in `groups`, `time` or `coords`, and unknown 
 - Python 3.10 or later, with numpy, pandas, scipy and scikit-learn. imbalanced-learn is needed only if the user's pipeline already uses it.
 - MIT license, matching mlbench-lite.
 - When `time=` is given, the test rows come from a window in the middle of the timeline, so that there are future rows to leak.
-- Tuning compares settings chosen by inner cross-validation with settings chosen by test score. Both are scored on the same test rows.
+- Tuning compares settings chosen on held-out training rows with settings chosen by test score. The held-out rows are drawn three times under the same rules as the main split, so duplicates, groups, time and location cannot leak into the choice. Both settings are scored on the same test rows.
+- When `groups=` is combined with `time=` or `coords=`, at most half of the groups in the test area are tested. Otherwise repeated visits leave no unseen groups to train on.
 - Taking half of each group leaves fewer related rows in training than an 80/20 random split would, so group gaps will usually be understated. The documentation will say so.
 
 ## Left to the builder

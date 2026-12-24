@@ -3,18 +3,18 @@ import sys
 import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
-from sklearn.base import clone, is_classifier
+from sklearn.base import clone
 from sklearn.metrics import check_scoring
-from sklearn.model_selection import GroupKFold, ParameterGrid, TimeSeriesSplit, check_cv
+from sklearn.model_selection import ParameterGrid
 from sklearn.pipeline import Pipeline, make_pipeline
 
 from ._pipeline import SparseResampling, leaky_steps, score_pipeline, take
 from ._report import CODES, Report, Row, classify
-from ._split import Rules, draw_split, row_ids
+from ._split import NoSplit, Rules, class_codes, draw_leaky, draw_split, row_ids
 from ._stats import corrected_interval
 
 PIPELINE_LEAKS = ("preprocessing", "resampling", "selection")
-INNER_FOLDS = 3
+INNER_SPLITS = 3
 
 NEEDS = {
     "near_duplicates": "embeddings=",
@@ -53,6 +53,8 @@ def _rules(n, groups, time, gap, coords, radius, embeddings, similarity):
         raise ValueError("coords and radius must be given together")
     if radius is not None and not radius > 0:
         raise ValueError("radius must be above zero")
+    if not 0 < similarity <= 1:
+        raise ValueError("similarity must be above 0 and at most 1")
     time = _values("time", time, n)
     if gap is not None:
         if time.dtype.kind == "M":
@@ -105,17 +107,11 @@ def _shuffle_columns(X, columns, split, rng):
     return X
 
 
-def _inner_folds(pipe, y, rules, rows):
-    """Yield (train, validation) row numbers for tuning inside the clean training rows."""
-    if rules.time is not None:
-        rows = rows[np.argsort(rules.time[rows], kind="stable")]
-        folds = TimeSeriesSplit(INNER_FOLDS).split(rows)
-    elif rules.groups is not None:
-        folds = GroupKFold(INNER_FOLDS).split(rows, groups=rules.groups[rows])
-    else:
-        folds = check_cv(INNER_FOLDS, y[rows], classifier=is_classifier(pipe)).split(rows, y[rows])
-    for train, validation in folds:
-        yield rows[train], rows[validation]
+def _inner_splits(ids, y, rules, rows, rng):
+    """Split the clean training rows again for tuning, under the same rules as the outer split."""
+    inner = rules.take(rows)
+    splits = [draw_split(ids[rows], y[rows], inner, rng) for _ in range(INNER_SPLITS)]
+    return [(rows[split.clean], rows[split.test]) for split in splits]
 
 
 def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=None, radius=None,
@@ -178,6 +174,7 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
             rows[leak] = [Row(leak, reason="needs a scikit-learn pipeline")]
 
     ids = row_ids(X)
+    codes = class_codes(y)
     splits = [draw_split(ids, y, rules, rng) for _ in range(repeats)]
 
     split_leaks = []
@@ -194,8 +191,15 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
 
     review = bool(columns) and "suspect" in wanted
     tune = bool(settings) and "tuning" in wanted
+    if tune:
+        try:
+            inner = [_inner_splits(ids, y, rules, split.clean, rng) for split in splits]
+        except NoSplit:
+            tune = False
+            reason = "too few rows, or too few of one class, to tune inside the training rows"
+            rows["tuning"] = [Row("tuning", reason=reason)]
     compared = len(split_leaks) + len(steps) + review
-    fits = (1 + compared if compared else 0) + tune * len(settings) * (INNER_FOLDS + 1)
+    fits = (1 + compared if compared else 0) + tune * len(settings) * (INNER_SPLITS + 1)
     print(f"leakgap: up to {repeats * fits} fits", file=sys.stderr)
 
     if compared:
@@ -206,9 +210,7 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
             if len(split.leaks[leak]) == 0:
                 leaky.append(clean_score)
                 continue
-            pool = np.concatenate([split.clean, split.leaks[leak]])
-            train = np.sort(rng.choice(pool, len(split.clean), replace=False))
-            leaky.append(score(train, split.test))
+            leaky.append(score(draw_leaky(split, leak, codes, rng), split.test))
         rows[leak] = [_measured(leak, clean, leaky, splits)]
 
     for step, leak in steps:
@@ -229,12 +231,12 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
 
     if tune:
         chosen, best = [], []
-        for split in splits:
-            folds = list(_inner_folds(pipe, y, rules, split.clean))
-            inner = [np.mean([score(*fold, pipe=setting) for fold in folds]) for setting in settings]
-            outer = [score(split.clean, split.test, pipe=setting) for setting in settings]
-            chosen.append(outer[int(np.argmax(inner))])
-            best.append(max(outer))
+        for split, folds in zip(splits, inner):
+            validation = [
+                np.mean([score(*fold, pipe=setting) for fold in folds]) for setting in settings]
+            test = [score(split.clean, split.test, pipe=setting) for setting in settings]
+            chosen.append(test[int(np.argmax(validation))])
+            best.append(max(test))
         rows["tuning"] = [_measured("tuning", chosen, best, splits)]
 
     return Report([row for leak in wanted for row in rows[leak]])
