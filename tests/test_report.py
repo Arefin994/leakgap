@@ -21,3 +21,8 @@ def test_report_text_and_frame():
     assert list(report.to_frame()["code"]) == ["L3.2", "L3.1"]
     assert list(report.to_frame().columns) == [
         "leak", "detail", "code", "clean", "leaky", "gap", "low", "high", "result", "reason"]
+
+
+def test_long_step_names_do_not_run_into_the_code():
+    assert "(a_very_long_transformer_name) L1.2" in str(
+        Report([Row("preprocessing", "a_very_long_transformer_name")]))
