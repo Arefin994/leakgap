@@ -54,13 +54,13 @@ def _pick_test(ids, rules, rng, size):
     else:
         start = int(n * rng.uniform(0.4, 0.5))
         candidates = np.argsort(rules.time, kind="stable")[start:start + 2 * size]
-    if rules.groups is not None:
-        units = pd.factorize(rules.groups)[0]
-    elif rules.coords is not None:
-        cells = np.floor(rules.coords / rules.radius)
-        units = np.unique(cells, axis=0, return_inverse=True)[1].ravel()
-    else:
-        units = ids
+    if rules.coords is not None:
+        # One connected area: scattered test points would rule out the whole map.
+        points = rules.coords[candidates]
+        distance = np.linalg.norm(points - points[rng.integers(len(points))], axis=1)
+        nearest = np.argsort(distance, kind="stable")
+        candidates = candidates[nearest[:min(2 * size, (len(nearest) + 1) // 2)]]
+    units = ids if rules.groups is None else pd.factorize(rules.groups)[0]
     shuffled = pd.Series(rng.permutation(candidates))
     members = [rows.to_numpy() for _, rows in shuffled.groupby(units[shuffled])]
     test = []

@@ -63,6 +63,8 @@ Each repeat picks one set of test rows. Every version of the model is scored on 
 
 One clean model is shared by all these comparisons, so the cost is `repeats x (1 + number of leaks)` fits.
 
+Spatial test rows come from one connected area (the rows nearest a random point), of which about half are tested. Scattered test squares were tried first: with 2,000 or more points and a radius of 0.5 on a 10 x 10 map, they ruled out so many rows that no split was usable.
+
 ### Leaks caused by the pipeline
 
 The training and test rows stay the same. One step (a scaler, imputer, feature selector or resampler) is fitted on training and test rows together, while every other step is fitted correctly. A resampler can create synthetic rows from test rows; the original test rows are then removed from training, and training is cut to the clean model's class counts.

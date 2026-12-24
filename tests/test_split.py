@@ -104,3 +104,12 @@ def test_group_choice_does_not_favour_big_groups():
     with_big = [np.any(g[draw(Rules(groups=g), seed=seed).test] == 0) for seed in range(200)]
     # a fifth of 200 rows needs about 40 small groups, so the big one is reached about 23% of the time
     assert np.mean(with_big) < 0.4
+
+
+@pytest.mark.parametrize("radius", [0.25, 0.5, 1])
+def test_dense_map_keeps_enough_training_rows(radius):
+    c = np.random.default_rng(0).uniform(0, 10, (2000, 2))
+    y = np.tile([0, 1], 1000)
+    for seed in range(5):
+        s = draw(Rules(coords=c, radius=radius), y=y, seed=seed)
+        assert len(s.clean) >= 600 and len(s.leaks["spatial"]) >= 200
