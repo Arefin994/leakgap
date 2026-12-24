@@ -3,13 +3,18 @@ import sys
 import numpy as np
 import pandas as pd
 from scipy.sparse import issparse
+from sklearn.base import clone, is_classifier
 from sklearn.metrics import check_scoring
+from sklearn.model_selection import GroupKFold, ParameterGrid, TimeSeriesSplit, check_cv
 from sklearn.pipeline import Pipeline, make_pipeline
 
-from ._pipeline import score_pipeline, take
+from ._pipeline import SparseResampling, leaky_steps, score_pipeline, take
 from ._report import CODES, Report, Row, classify
 from ._split import Rules, draw_split, row_ids
 from ._stats import corrected_interval
+
+PIPELINE_LEAKS = ("preprocessing", "resampling", "selection")
+INNER_FOLDS = 3
 
 NEEDS = {
     "near_duplicates": "embeddings=",
@@ -74,18 +79,58 @@ def _measured(leak, clean, leaky, splits, detail=""):
                classify(low, high))
 
 
+def _suspect_columns(X, suspect):
+    """Check `suspect` and return the columns as a list."""
+    suspect = [suspect] if isinstance(suspect, (str, int)) else list(suspect)
+    if issparse(X) or len(X.shape) != 2:
+        raise ValueError("suspect needs X to be a table")
+    known = X.columns if hasattr(X, "iloc") else range(X.shape[1])
+    unknown = [column for column in suspect if column not in known]
+    if unknown or not suspect:
+        raise ValueError(f"suspect columns not found in X: {unknown}")
+    return suspect
+
+
+def _shuffle_columns(X, columns, split, rng):
+    """Shuffle `columns` together, separately within training and test rows."""
+    order = np.arange(len(X))
+    for rows in (split.clean, split.test):
+        order[rows] = rng.permutation(rows)
+    X = X.copy()
+    for column in columns:
+        if hasattr(X, "iloc"):
+            X[column] = X[column].array.take(order)
+        else:
+            X[:, column] = X[order, column]
+    return X
+
+
+def _inner_folds(pipe, y, rules, rows):
+    """Yield (train, validation) row numbers for tuning inside the clean training rows."""
+    if rules.time is not None:
+        rows = rows[np.argsort(rules.time[rows], kind="stable")]
+        folds = TimeSeriesSplit(INNER_FOLDS).split(rows)
+    elif rules.groups is not None:
+        folds = GroupKFold(INNER_FOLDS).split(rows, groups=rules.groups[rows])
+    else:
+        folds = check_cv(INNER_FOLDS, y[rows], classifier=is_classifier(pipe)).split(rows, y[rows])
+    for train, validation in folds:
+        yield rows[train], rows[validation]
+
+
 def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=None, radius=None,
-            embeddings=None, similarity=0.95, leaks=None, repeats=10, random_state=None):
+            embeddings=None, similarity=0.95, param_grid=None, suspect=None, leaks=None, repeats=10,
+            random_state=None):
     """Measure how much each kind of data leakage changes a model's score.
 
     `model` is a scikit-learn estimator or pipeline, or a function
     `fit_predict(X_train, y_train, X_test)` that returns predictions. With a function,
     `scoring` must be a callable `(y_true, y_pred)` where higher is better.
     """
-    if not (issparse(X) or hasattr(X, "iloc")):
-        X = np.asarray(X)
     if issparse(X):
         X = X.tocsr()
+    elif not hasattr(X, "iloc"):
+        X = np.asarray(X)
     n = X.shape[0]
     y = np.asarray(y)
     if y.shape != (n,):
@@ -99,12 +144,29 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
     rules = _rules(n, groups, time, gap, coords, radius, embeddings, similarity)
     rng = np.random.default_rng(random_state)
 
+    rows = {leak: [] for leak in wanted}
+    steps, settings, columns = [], [], []
     if hasattr(model, "fit"):
         pipe = model if isinstance(model, Pipeline) else make_pipeline(model)
         scorer = check_scoring(pipe, scoring=scoring)
 
-        def score(train, test):
-            return score_pipeline(pipe, X, y, train, test, scorer, rng)
+        def score(train, test, leak_step=None, pipe=pipe, X=X):
+            return score_pipeline(pipe, X, y, train, test, scorer, rng, leak_step)
+
+        steps = [(name, leak) for name, leak in leaky_steps(pipe) if leak in wanted]
+        for leak in set(PIPELINE_LEAKS) & set(wanted) - {leak for _, leak in steps}:
+            rows[leak] = [Row(leak, reason="no such step in the pipeline")]
+        if param_grid is not None:
+            prefix = "" if isinstance(model, Pipeline) else pipe.steps[0][0] + "__"
+            settings = [
+                clone(pipe).set_params(**{prefix + name: value for name, value in params.items()})
+                for params in ParameterGrid(param_grid)]
+        if suspect is not None:
+            columns = _suspect_columns(X, suspect)
+        if "tuning" in wanted and not settings:
+            rows["tuning"] = [Row("tuning", reason="pass param_grid=")]
+        if "suspect" in wanted and not columns:
+            rows["suspect"] = [Row("suspect", reason="pass suspect=")]
     else:
         if not callable(scoring):
             raise ValueError("scoring must be a callable (y_true, y_pred) when the model is a function")
@@ -112,11 +174,12 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
         def score(train, test):
             return float(scoring(y[test], model(take(X, train), y[train], take(X, test))))
 
+        for leak in {*PIPELINE_LEAKS, "tuning", "suspect"} & set(wanted):
+            rows[leak] = [Row(leak, reason="needs a scikit-learn pipeline")]
+
     ids = row_ids(X)
     splits = [draw_split(ids, y, rules, rng) for _ in range(repeats)]
 
-    # Rows for leaks that need no training; the rest are filled in below.
-    rows = {}
     split_leaks = []
     for leak in wanted:
         if leak in splits[0].leaks:
@@ -129,19 +192,49 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
         elif leak in NEEDS:
             rows[leak] = [Row(leak, reason=f"pass {NEEDS[leak]}")]
 
-    print(f"leakgap: up to {repeats * (1 + len(split_leaks))} fits", file=sys.stderr)
-    clean = []
-    leaky = {leak: [] for leak in split_leaks}
-    for split in splits:
-        clean.append(score(split.clean, split.test))
-        for leak in split_leaks:
+    review = bool(columns) and "suspect" in wanted
+    tune = bool(settings) and "tuning" in wanted
+    compared = len(split_leaks) + len(steps) + review
+    fits = (1 + compared if compared else 0) + tune * len(settings) * (INNER_FOLDS + 1)
+    print(f"leakgap: up to {repeats * fits} fits", file=sys.stderr)
+
+    if compared:
+        clean = [score(split.clean, split.test) for split in splits]
+    for leak in split_leaks:
+        leaky = []
+        for split, clean_score in zip(splits, clean):
             if len(split.leaks[leak]) == 0:
-                leaky[leak].append(clean[-1])
+                leaky.append(clean_score)
                 continue
             pool = np.concatenate([split.clean, split.leaks[leak]])
             train = np.sort(rng.choice(pool, len(split.clean), replace=False))
-            leaky[leak].append(score(train, split.test))
-    for leak in split_leaks:
-        rows[leak] = [_measured(leak, clean, leaky[leak], splits)]
+            leaky.append(score(train, split.test))
+        rows[leak] = [_measured(leak, clean, leaky, splits)]
 
-    return Report([row for leak in wanted for row in rows.get(leak, [])])
+    for step, leak in steps:
+        try:
+            leaky = [score(split.clean, split.test, step) for split in splits]
+        except SparseResampling:
+            rows[leak].append(Row(leak, step, reason="resampling sparse data is not supported"))
+        else:
+            rows[leak].append(_measured(leak, clean, leaky, splits, step))
+
+    if review:
+        shuffled = [
+            score(split.clean, split.test, X=_shuffle_columns(X, columns, split, rng))
+            for split in splits]
+        row = _measured("suspect", shuffled, clean, splits, ", ".join(map(str, columns)))
+        row.result = "REVIEW"
+        rows["suspect"] = [row]
+
+    if tune:
+        chosen, best = [], []
+        for split in splits:
+            folds = list(_inner_folds(pipe, y, rules, split.clean))
+            inner = [np.mean([score(*fold, pipe=setting) for fold in folds]) for setting in settings]
+            outer = [score(split.clean, split.test, pipe=setting) for setting in settings]
+            chosen.append(outer[int(np.argmax(inner))])
+            best.append(max(outer))
+        rows["tuning"] = [_measured("tuning", chosen, best, splits)]
+
+    return Report([row for leak in wanted for row in rows[leak]])

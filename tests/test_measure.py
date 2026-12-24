@@ -57,7 +57,7 @@ def test_same_test_rows_and_training_size():
     measure(recorder, X, planted()[1], scoring=accuracy_score, groups=GROUPS, leaks=["groups"])
     assert len(recorder.calls) == 20
     for (clean_train, clean_test), (leaky_train, leaky_test) in zip(
-            recorder.calls[::2], recorder.calls[1::2]):
+            recorder.calls[:10], recorder.calls[10:]):
         assert np.array_equal(clean_test, leaky_test)
         assert len(clean_train) == len(leaky_train)
         assert not np.array_equal(clean_train, leaky_train)
