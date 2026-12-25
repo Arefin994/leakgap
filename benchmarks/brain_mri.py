@@ -1,6 +1,7 @@
 """How much do shared patients inflate brain tumor classification?
 
 Data: Cheng et al., 3,064 MRI slices from 233 patients, https://doi.org/10.6084/m9.figshare.1512427
+Not yet run on the real data.
 Unzip all .mat files into one folder. Needs `pip install h5py`.
 
     python benchmarks/brain_mri.py path/to/folder

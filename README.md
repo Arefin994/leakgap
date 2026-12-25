@@ -107,6 +107,7 @@ measure(fit_predict, image_paths, labels, scoring=accuracy_score, groups=patient
 
 ## Limits
 
+- leakgap has only been checked on synthetic data so far, not on a published dataset.
 - `INFLATED` tells you what a leak would do to this model. It does not tell you that your own split or pipeline has the leak.
 - `NO EFFECT SEEN` can hide a real leak in a small dataset. The interval is cautious: checking `groups` and `preprocessing` with logistic regression on 200 clean datasets gave no false alarms, and the price is that it misses small effects.
 - Gaps for groups are usually understated, because about half of each test group is used for testing. An 80/20 random split leaves more of the group in training.
