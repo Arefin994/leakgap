@@ -57,13 +57,17 @@ def _rules(n, groups, time, gap, coords, radius, embeddings, similarity):
         raise ValueError("similarity must be above 0 and at most 1")
     time = _values("time", time, n)
     if gap is not None:
+        zero = 0
+        # NumPy counts timedelta64 as a number
+        number = isinstance(gap, (int, float, np.number)) and not isinstance(gap, np.timedelta64)
         if time.dtype.kind == "M":
-            if isinstance(gap, (int, float, np.number)):
+            if number:
                 raise ValueError("gap must be a duration such as '5D' when time holds datetimes")
             gap = pd.Timedelta(gap).to_timedelta64()
-        elif not isinstance(gap, (int, float, np.number)):
+            zero = np.timedelta64(0, "ns")
+        elif not number:
             raise ValueError("gap must be a number when time holds numbers")
-        if gap < type(gap)(0):
+        if gap < zero:
             raise ValueError("gap must not be negative")
     return Rules(
         groups=_values("groups", groups, n), time=time, gap=gap,

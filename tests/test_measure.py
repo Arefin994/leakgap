@@ -105,10 +105,12 @@ def test_function_model_works_on_image_paths():
     assert row(report, "groups").result in {"INFLATED", "NO EFFECT SEEN", "LOWERED"}
 
 
-def test_timezone_aware_time_and_timedelta_gap():
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("gap", ["5D", np.timedelta64(5, "D")])
+def test_timezone_aware_time_and_timedelta_gap(gap):
     X, y = planted()
     time = pd.date_range("2024-01-01", periods=N, tz="Asia/Dhaka")
-    report = measure(NEAREST, X, y, scoring="accuracy", time=time, gap="5D")
+    report = measure(NEAREST, X, y, scoring="accuracy", time=time, gap=gap)
     assert row(report, "temporal").gap is not None and row(report, "windows").gap is not None
 
 
@@ -186,7 +188,17 @@ def test_leaks_accepts_a_single_name():
     assert [r.leak for r in report.rows] == ["no_test_set"]
 
 
-def test_text_gap_with_numeric_time_is_explained():
+@pytest.mark.parametrize("gap", ["7D", np.timedelta64(7, "D")])
+def test_duration_gap_with_numeric_time_is_explained(gap):
     X, y = np.arange(100.0).reshape(-1, 1), np.tile([0, 1], 50)
     with pytest.raises(ValueError, match="gap must be a number when time holds numbers"):
-        measure(KNeighborsClassifier(1), X, y, scoring="accuracy", time=np.arange(100), gap="7D")
+        measure(KNeighborsClassifier(1), X, y, scoring="accuracy", time=np.arange(100), gap=gap)
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("gap", ["-5D", pd.Timedelta(days=-5), np.timedelta64(-5, "D")])
+def test_negative_duration_gap_is_rejected(gap):
+    X, y = planted()
+    time = pd.date_range("2024-01-01", periods=N)
+    with pytest.raises(ValueError, match="gap must not be negative"):
+        measure(NEAREST, X, y, scoring="accuracy", time=time, gap=gap)

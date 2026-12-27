@@ -213,7 +213,7 @@ def test_resampling_after_binning_gives_no_false_alarm(sampler):
     for seed in range(40):
         rng = np.random.default_rng(seed)
         X, y = rng.normal(size=(300, 2)), rng.permutation(np.r_[np.zeros(200, int), np.ones(100, int)])
-        bins = KBinsDiscretizer(6, encode="ordinal", quantile_method="averaged_inverted_cdf")
+        bins = KBinsDiscretizer(6, encode="ordinal", strategy="uniform")
         pipe = make_imb_pipeline(bins, clone(sampler), KNeighborsClassifier(1))
         r = row(measure(pipe, X, y, scoring="balanced_accuracy", leaks=["resampling"], random_state=seed), "resampling")
         gaps.append(r.gap)

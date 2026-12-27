@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "leakgap"
-version = "0.1.0"
+version = "0.1.1"
 description = "Measure how much each kind of data leakage inflates your model's score"
 readme = "README.md"
 requires-python = ">=3.10"
