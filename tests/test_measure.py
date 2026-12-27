@@ -178,3 +178,15 @@ def test_similarity_must_be_a_fraction(similarity):
     X, y = planted()
     with pytest.raises(ValueError, match="similarity"):
         measure(NEAREST, X, y, scoring="accuracy", embeddings=X, similarity=similarity)
+
+
+def test_leaks_accepts_a_single_name():
+    X, y = np.arange(100.0).reshape(-1, 1), np.tile([0, 1], 50)
+    report = measure(KNeighborsClassifier(1), X, y, scoring="accuracy", leaks="no_test_set", repeats=2)
+    assert [r.leak for r in report.rows] == ["no_test_set"]
+
+
+def test_text_gap_with_numeric_time_is_explained():
+    X, y = np.arange(100.0).reshape(-1, 1), np.tile([0, 1], 50)
+    with pytest.raises(ValueError, match="gap must be a number when time holds numbers"):
+        measure(KNeighborsClassifier(1), X, y, scoring="accuracy", time=np.arange(100), gap="7D")

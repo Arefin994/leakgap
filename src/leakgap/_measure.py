@@ -61,6 +61,8 @@ def _rules(n, groups, time, gap, coords, radius, embeddings, similarity):
             if isinstance(gap, (int, float, np.number)):
                 raise ValueError("gap must be a duration such as '5D' when time holds datetimes")
             gap = pd.Timedelta(gap).to_timedelta64()
+        elif not isinstance(gap, (int, float, np.number)):
+            raise ValueError("gap must be a number when time holds numbers")
         if gap < type(gap)(0):
             raise ValueError("gap must not be negative")
     return Rules(
@@ -133,6 +135,8 @@ def measure(model, X, y, *, scoring, groups=None, time=None, gap=None, coords=No
         raise ValueError(f"y must be one-dimensional with {n} rows, like X")
     if repeats < 2:
         raise ValueError("repeats must be at least 2")
+    if isinstance(leaks, str):
+        leaks = [leaks]
     unknown = set(leaks or []) - set(CODES)
     if unknown:
         raise ValueError(f"unknown leaks: {', '.join(sorted(unknown))}. Choose from {', '.join(CODES)}")
