@@ -13,6 +13,10 @@ authors = [{ name = "Arefin Amin" }]
 keywords = ["data leakage", "machine learning", "evaluation", "reproducibility", "cross-validation"]
 dependencies = ["numpy>=1.26", "pandas>=2.1", "scipy>=1.11", "scikit-learn>=1.4"]
 
+[project.urls]
+Repository = "https://github.com/Arefin994/leakgap"
+Issues = "https://github.com/Arefin994/leakgap/issues"
+
 [project.optional-dependencies]
 latex = ["jinja2"]
 test = ["pytest", "imbalanced-learn", "jinja2"]

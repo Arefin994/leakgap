@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: If you use leakgap in your research, please cite it as below.
+type: software
+title: "leakgap: measure how much each kind of data leakage inflates your model's score"
+authors:
+  - family-names: Amin
+    given-names: Arefin
+version: 0.1.1
+date-released: 2026-12-27
+license: MIT
+repository-code: https://github.com/Arefin994/leakgap
+url: https://pypi.org/project/leakgap/
