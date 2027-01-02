@@ -141,7 +141,7 @@ Mismatched lengths, missing values in `groups`, `time` or `coords`, and unknown 
 1. Planted leaks: for each leak, a synthetic dataset where it is known to matter must return `INFLATED`.
 2. False alarms: across 200 synthetic datasets with no leak, at most 10% may return `INFLATED` or `LOWERED`.
 3. Same test rows: a test asserts that both models in every split and pipeline comparison are scored on identical rows.
-4. Real data: on the 3,064-slice, 233-patient brain tumor MRI set, shared patients must show clear inflation. The `leakage-check` README reports 0.72 against 0.95 there. Our design differs, so the numbers need not match. Status: skipped, not run on the real data.
+4. Real data: on the 3,064-slice, 233-patient brain tumor MRI set, shared patients must show clear inflation. The `leakage-check` README reports 0.72 against 0.95 there. Our design differs, so the numbers need not match. Status: skipped, not run on the real data. `benchmarks/real_data.py` covers five other public datasets, including one with several recordings per person.
 
 ## Settled by us, open to change
 
