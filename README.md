@@ -105,9 +105,35 @@ measure(fit_predict, image_paths, labels, scoring=accuracy_score, groups=patient
 
 `report.to_frame()` returns a pandas DataFrame, so `report.to_frame().to_latex()` gives you a table for a paper. LaTeX export needs Jinja2: `pip install leakgap[latex]`.
 
+## Results on real data
+
+Each dataset got one model, one metric and one seed, chosen before seeing any result. The table lists every leak that was measured.
+
+| Data | Model and metric | Leak | Clean | Leaky | Gap | 95% interval | Result |
+|---|---|---|---|---|---|---|---|
+| [Hourly bike rentals](https://doi.org/10.24432/C5W894), 17,379 hours | random forest, R² | `temporal` | 0.645 | 0.934 | +0.289 | +0.271 to +0.307 | `INFLATED` |
+| | | `no_test_set` | 0.645 | 0.974 | +0.329 | +0.315 to +0.343 | `INFLATED` |
+| | | `exact_duplicates` | 0.645 | 0.645 | +0.000 | -0.001 to +0.001 | `NO EFFECT SEEN` |
+| [California housing](https://scikit-learn.org/stable/datasets/real_world.html#california-housing-dataset), 20,640 districts | random forest, R² | `spatial`, 20 km | 0.528 | 0.771 | +0.244 | +0.085 to +0.402 | `INFLATED` |
+| | | `no_test_set` | 0.528 | 0.915 | +0.387 | +0.232 to +0.542 | `INFLATED` |
+| [Parkinson's voice recordings](https://doi.org/10.24432/C59C74), 195 from 32 people | random forest, ROC AUC | `groups` | 0.806 | 0.914 | +0.109 | +0.000 to +0.217 | `INFLATED` |
+| | | `no_test_set` | 0.806 | 0.986 | +0.180 | +0.060 to +0.301 | `INFLATED` |
+| | | `preprocessing` | 0.806 | 0.805 | -0.000 | -0.002 to +0.002 | `NO EFFECT SEEN` |
+| [Leukemia gene expression](https://www.openml.org/d/1104), 72 patients | logistic regression on 20 selected genes, accuracy | `selection` | 0.950 | 0.971 | +0.021 | -0.024 to +0.067 | `NO EFFECT SEEN` |
+| | | `no_test_set` | 0.950 | 0.971 | +0.021 | -0.024 to +0.067 | `NO EFFECT SEEN` |
+| | | `preprocessing` | 0.950 | 0.950 | +0.000 | +0.000 to +0.000 | `NO EFFECT SEEN` |
+| [Breast cancer](https://doi.org/10.24432/C5DW2B), 569 tumors | logistic regression, ROC AUC | `no_test_set` | 0.993 | 0.995 | +0.003 | -0.003 to +0.008 | `NO EFFECT SEEN` |
+| | | `preprocessing` | 0.993 | 0.993 | +0.000 | -0.000 to +0.000 | `NO EFFECT SEEN` |
+
+Mixing future hours into training lifts the bike model from 0.65 to 0.93. Fitting the scaler on test rows changed almost nothing in the three datasets that use one.
+
+The voice result for `groups` only just clears zero. Repeated with seeds 0 to 9 and `leaks="groups"`, it was `INFLATED` nine times and `NO EFFECT SEEN` once.
+
+To run it yourself: `python benchmarks/real_data.py`. It downloads about 5 MB.
+
 ## Limits
 
-- leakgap has only been checked on synthetic data so far, not on a published dataset.
+- On real data, only `no_test_set`, `exact_duplicates`, `preprocessing`, `selection`, `temporal`, `groups` and `spatial` have been tried. The other five leaks have only been checked on synthetic data.
 - `INFLATED` tells you what a leak would do to this model. It does not tell you that your own split or pipeline has the leak.
 - `NO EFFECT SEEN` can hide a real leak in a small dataset. The interval is cautious: checking `groups` and `preprocessing` with logistic regression on 200 clean datasets gave no false alarms, and the price is that it misses small effects.
 - Gaps for groups are usually understated, because about half of each test group is used for testing. An 80/20 random split leaves more of the group in training.

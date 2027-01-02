@@ -5,8 +5,8 @@ title: "leakgap: measure how much each kind of data leakage inflates your model'
 authors:
   - family-names: Amin
     given-names: Arefin
-version: 0.1.1
-date-released: 2026-12-27
+version: 0.1.2
+date-released: 2027-01-02
 license: MIT
 repository-code: https://github.com/Arefin994/leakgap
 url: https://pypi.org/project/leakgap/
